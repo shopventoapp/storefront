@@ -75,6 +75,7 @@ const englishPrivatePages = [
   { path: "/bestellung", title: "Your order" },
   { path: "/versand", title: "Delivery & collection" },
   { path: "/buchung", title: "Your booking" },
+  { path: "/reservierung/stornieren", title: "Cancel your reservation" },
   { path: "/konto", title: "Your account" },
 ] as const;
 
@@ -126,6 +127,7 @@ const germanCopy: Record<PagePath, [string, string]> = {
   "/bestellung": ["Deine Bestellung", ""],
   "/versand": ["Versand und Abholung", ""],
   "/buchung": ["Deine Buchung", ""],
+  "/reservierung/stornieren": ["Reservierung stornieren", ""],
   "/konto": ["Dein Konto", ""],
 };
 
