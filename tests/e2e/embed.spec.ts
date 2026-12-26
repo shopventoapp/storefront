@@ -32,7 +32,9 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => server?.kill());
 test.afterEach(async ({ context }) => {
-  await context.unrouteAll({ behavior: "wait" });
+  // Tests may end while a frame still loads. "wait" lets the first finished
+  // request drop interception, so the others fail with "already handled".
+  await context.unrouteAll({ behavior: "ignoreErrors" });
 });
 test.beforeEach(async ({ context }) => {
   await context.route(`${origin}/**`, async (route) => {
