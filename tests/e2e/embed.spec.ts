@@ -4,6 +4,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { mockShop, settings, timewindow } from "../fixtures/shop";
+import { translatePage } from "../fixtures/translate";
 
 let server: ChildProcess;
 let localOrigin: string;
@@ -394,6 +395,69 @@ for (const width of [390, 1280])
       ).toBeVisible();
       expect(popup.mainFrame().parentFrame()).toBeNull();
     });
+
+test("a translated widget keeps date, seats, price and cart current", async ({
+  page,
+}) => {
+  await mockShop(page);
+  await page.clock.setFixedTime(new Date("2026-11-10T12:00:00Z"));
+  await page.route("**/api/shop/tastings/timewindows**", (route) =>
+    route.fulfill({
+      json: {
+        timewindows: [
+          { ...timewindow, date: "2026-11-20" },
+          {
+            ...timewindow,
+            id: "later",
+            timewindow_id: "later",
+            date: "2026-12-04",
+          },
+        ],
+        total: 2,
+      },
+    }),
+  );
+  await page.goto(`${origin}/embed/booking?location=1&service=all`);
+  await page
+    .getByRole("button", { name: "Veranstaltung buchen", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: /Herb workshop/ })
+    .first()
+    .click();
+  const form = page.locator("form.sv-booking");
+  const summary = form.locator("section.sv-summary");
+  await form.locator("select").first().selectOption("workshop-slot");
+  await expect(summary).toContainText("20.11.2026");
+  await translatePage(page);
+  await form.locator("select").first().selectOption("later");
+  await form.locator('select[id$="-count"]').selectOption("3");
+  await expect(summary).toContainText("04.12.2026");
+  await expect(summary).not.toContainText("20.11.2026");
+  await expect(summary).toContainText("3 Plätze");
+  await expect(summary.locator("strong")).toHaveText(/^147,00\s€$/);
+
+  await page
+    .getByRole("button", { name: "Gutschein kaufen", exact: true })
+    .click();
+  await page
+    .locator('a[href*="/shop/gutscheine/zeit-gutschein"]')
+    .first()
+    .click();
+  await page
+    .getByRole("button", { name: /In den Warenkorb/ })
+    .first()
+    .click();
+  await page.locator('a[href="/warenkorb"]').first().click();
+  await expect(page.getByText("1 Artikel", { exact: true })).toBeVisible();
+  await translatePage(page);
+  await page
+    .getByRole("group", { name: "Menge Give time together" })
+    .getByRole("button")
+    .last()
+    .click();
+  await expect(page.getByText("2 Artikel", { exact: true })).toBeVisible();
+});
 
 test("embed explains unavailable online payments", async ({ page }) => {
   await mockShop(page);

@@ -4,7 +4,9 @@ import {
   mockAccount,
   mockAccountActivity,
   mockShop,
+  timewindow,
 } from "../fixtures/shop";
+import { translatePage } from "../fixtures/translate";
 
 test.skip(
   process.env.STOREFRONT_MULTI_TENANT === "true",
@@ -42,6 +44,40 @@ test("event booking starts in the package form", async ({ page }) => {
   await expect(page.locator(".sv-booking")).toBeVisible();
   await expect(page.getByText("Herb workshop").first()).toBeVisible();
   await expect(page.locator(".sv-booking select").first()).toBeVisible();
+});
+
+test("a translated event booking keeps date, seats and price current", async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date("2026-11-10T12:00:00Z"));
+  await page.route("**/api/shop/tastings/timewindows**", (route) =>
+    route.fulfill({
+      json: {
+        timewindows: [
+          { ...timewindow, date: "2026-11-20" },
+          {
+            ...timewindow,
+            id: "later",
+            timewindow_id: "later",
+            date: "2026-12-04",
+          },
+        ],
+        total: 2,
+      },
+    }),
+  );
+  await page.goto("/events?event=1");
+  const form = page.locator("form.sv-booking");
+  const summary = form.locator("section.sv-summary");
+  await form.locator("select").first().selectOption("workshop-slot");
+  await expect(summary).toContainText("1 place");
+  const before = (await summary.locator("p").first().textContent()) ?? "";
+  await translatePage(page);
+  await form.locator("select").first().selectOption("later");
+  await form.locator('select[id$="-count"]').selectOption("3");
+  await expect(summary).toContainText("3 places");
+  await expect(summary).not.toContainText(before);
+  await expect(summary.locator("strong")).toHaveText("€147.00");
 });
 
 test("inactive card payments show availability without blocking voucher browsing or free reservations", async ({
