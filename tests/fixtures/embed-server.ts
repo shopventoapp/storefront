@@ -9,7 +9,8 @@ const upstream = Bun.serve({
     if (path === "/api/edge/embed-policy")
       return Response.json(
         {
-          enabled: true,
+          // The same storefront under "localhost" stands for a switched-off widget.
+          enabled: request.headers.get("X-Shopvento-Host") !== "localhost",
           canonical_origin: "https://storefront.example",
           allowed_origins: ["https://restaurant.example"],
           revision: "a".repeat(64),

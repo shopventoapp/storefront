@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -31,7 +32,9 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => server?.kill());
 test.afterEach(async ({ context }) => {
-  await context.unrouteAll({ behavior: "wait" });
+  // Tests may end while a frame still loads. "wait" lets the first finished
+  // request drop interception, so the others fail with "already handled".
+  await context.unrouteAll({ behavior: "ignoreErrors" });
 });
 test.beforeEach(async ({ context }) => {
   await context.route(`${origin}/**`, async (route) => {
@@ -77,6 +80,9 @@ for (const width of [390, 1280])
       ).toBeVisible();
       await frame.getByRole("button", { name: /Herb workshop/ }).click();
       await expect(frame.locator("form.sv-booking")).toBeVisible();
+      await expect(
+        frame.locator('form.sv-booking button[type="submit"]'),
+      ).toHaveCSS("color", "rgb(255, 249, 245)");
       expect(
         await page
           .frames()[1]
@@ -122,24 +128,36 @@ for (const width of [390, 1280])
     });
   }
 
-test("disallowed parent is blocked by browser CSP", async ({ page }) => {
+test("an unapproved website, such as a Wix page, can link but not frame the booking", async ({
+  page,
+}) => {
   const errors: string[] = [];
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
   });
-  await page.route("https://disallowed.example/**", (route) =>
+  await mockShop(page);
+  const url = `${origin}/embed/booking?location=1&service=all&lang=de`;
+  await page.route("https://deinname.wixsite.com/**", (route) =>
     route.fulfill({
       contentType: "text/html",
-      body: `<iframe src="${origin}/embed/booking?location=1&service=tasting"></iframe>`,
+      body: `<iframe src="${url}"></iframe><a href="${url}">Reservieren</a>`,
     }),
   );
-  await page.goto("https://disallowed.example/");
+  await page.goto("https://deinname.wixsite.com/");
   await expect.poll(() => errors.join(" ")).toMatch(/frame-ancestors/);
   await expect(
     page
       .frameLocator("iframe")
-      .getByRole("heading", { name: "Veranstaltung buchen" }),
+      .getByRole("button", { name: "Tisch reservieren", exact: true }),
   ).toHaveCount(0);
+  const opened = page.waitForResponse((response) => response.url() === url);
+  await page.getByRole("link", { name: "Reservieren" }).click();
+  expect((await opened).headers()["content-security-policy"]).toBe(
+    "frame-ancestors https://storefront.example https://restaurant.example",
+  );
+  await expect(
+    page.getByRole("button", { name: "Tisch reservieren", exact: true }),
+  ).toBeVisible();
 });
 
 test("unknown location and service stay calm, other routes deny frames, internal policy is inaccessible", async ({
@@ -981,4 +999,229 @@ test("analytics off sends no booking events to the host", async ({ page }) => {
       ),
     ),
   ).toEqual([]);
+});
+
+test("switched-off widget cannot be framed, the plain link still works", async ({
+  page,
+}) => {
+  await mockShop(page);
+  await page.route(`${origin}/embed/booking**`, async (route) => {
+    const url = new URL(route.request().url());
+    const response = await route.fetch({
+      url: `${localOrigin.replace("127.0.0.1", "localhost")}${url.pathname}${url.search}`,
+    });
+    await route.fulfill({ response });
+  });
+  const url = `${origin}/embed/booking?location=1&service=all`;
+  await page.route("https://restaurant.example/**", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<iframe src="${url}"></iframe>`,
+    }),
+  );
+  const framed = page.waitForResponse((response) =>
+    response.url().startsWith(`${origin}/embed/booking`),
+  );
+  await page.goto("https://restaurant.example/");
+  const headers = (await framed).headers();
+  expect(headers["content-security-policy"]).toBe("frame-ancestors 'none'");
+  expect(headers["x-frame-options"]).toBe("DENY");
+  await expect(
+    page.frameLocator("iframe").getByRole("button", { name: /Tisch/ }),
+  ).toHaveCount(0);
+  await page.goto(url);
+  await expect(
+    page.getByRole("button", { name: "Tisch reservieren", exact: true }),
+  ).toBeVisible();
+});
+
+test("a repeated snippet mounts each link once", async ({ page }) => {
+  await mockShop(page);
+  const snippet = `<a href="${origin}/embed/booking?location=1&service=all" data-shopvento="inline">Buchen</a><script src="${origin}/embed/loader.js"></script>`;
+  await page.route("https://restaurant.example/**", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `${snippet}<p>Text</p>${snippet}`,
+    }),
+  );
+  await page.goto("https://restaurant.example/");
+  await expect(page.locator("iframe")).toHaveCount(2);
+});
+
+test("popup text survives a website without a charset", async ({ page }) => {
+  const loader = readFileSync("public/embed/loader.js", "utf8");
+  expect(loader).not.toMatch(/[^\t\n\r -~]/);
+  await mockShop(page);
+  await page.route("https://restaurant.example/**", (route) =>
+    route.fulfill({
+      headers: { "Content-Type": "text/html" },
+      body: `<a href="${origin}/embed/booking?location=1&service=all" data-shopvento="popup">Reservieren</a><script src="${origin}/embed/loader.js" defer></script>`,
+    }),
+  );
+  // Some servers name no charset for scripts either.
+  await page.route(`${origin}/embed/loader.js`, (route) =>
+    route.fulfill({
+      headers: { "Content-Type": "application/javascript" },
+      body: loader,
+    }),
+  );
+  await page.goto("https://restaurant.example/");
+  expect(await page.evaluate(() => document.characterSet)).not.toBe("UTF-8");
+  await page.getByRole("link", { name: "Reservieren" }).click();
+  await expect(
+    page.getByRole("button", { name: "Schließen", exact: true }),
+  ).toBeVisible();
+});
+
+test("saved shop colours reach the widget without a new snippet", async ({
+  page,
+  browserName,
+}) => {
+  test.skip(
+    browserName === "webkit",
+    "Intercepted stylesheets stay in WebKit's memory cache; a real server is revalidated.",
+  );
+  await mockShop(page);
+  let primary = "#0b5d1e";
+  await page.route("**/branding/theme.css", (route) =>
+    route.fulfill({
+      contentType: "text/css",
+      headers: { "Cache-Control": "no-cache" },
+      body: `:root{--brand-primary:${primary};--brand-primary-foreground:#fff}`,
+    }),
+  );
+  await page.route("https://restaurant.example/**", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<a href="${origin}/embed/booking?location=1&service=all" data-shopvento="inline">Buchen</a><script src="${origin}/embed/loader.js" defer></script>`,
+    }),
+  );
+  const button = page
+    .frameLocator("iframe")
+    .getByRole("button", { name: "Tisch reservieren", exact: true });
+  await page.goto("https://restaurant.example/");
+  await expect(button).toHaveCSS("background-color", "rgb(11, 93, 30)");
+  primary = "#7a1f5c";
+  await page.reload();
+  await expect(button).toHaveCSS("background-color", "rgb(122, 31, 92)");
+});
+
+// Safari and strict browsers deny storage to embedded third parties.
+test("guests can reserve and order while the browser blocks storage and cookies", async ({
+  page,
+  context,
+}) => {
+  await page.addInitScript(() => {
+    if (window.parent === window) return;
+    for (const name of ["localStorage", "sessionStorage", "indexedDB"])
+      Object.defineProperty(window, name, {
+        get() {
+          throw new DOMException("Denied", "SecurityError");
+        },
+      });
+    Object.defineProperty(document, "cookie", { get: () => "", set() {} });
+  });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.clock.setFixedTime(new Date("2026-11-10T12:00:00Z"));
+  await mockShop(page);
+  await page.route("**/api/shop/settings", (route) =>
+    route.fulfill({
+      json: { ...settings, shop_checkout_review_required: true },
+    }),
+  );
+  await page.route("https://challenges.cloudflare.com/**", (route) =>
+    route.fulfill({
+      contentType: "application/javascript",
+      body: "window.turnstile={render:(_,o)=>{queueMicrotask(()=>o.callback?.('synthetic'));return 'w';},getResponse:()=>'synthetic',remove:()=>{},reset:()=>{}}",
+    }),
+  );
+  await page.route("**/api/shop/tastings/locations", (route) =>
+    route.fulfill({
+      json: {
+        locations: [
+          {
+            id: 1,
+            location_name: "Testatelier",
+            table_reservations_enabled: true,
+          },
+        ],
+        total: 1,
+      },
+    }),
+  );
+  await page.route("**/api/table-reservations/public/settings**", (route) =>
+    route.fulfill({
+      json: {
+        ready: true,
+        turnstile_site_key: "1x00000000000000000000AA",
+        online_party_min: 2,
+        online_party_max: 8,
+        opening_hours: [{ weekday: 4, opens: "12:00", closes: "23:00" }],
+        opening_exceptions: [],
+      },
+    }),
+  );
+  let reserved = 0;
+  await page.route("**/api/table-reservations/public", (route) => {
+    reserved++;
+    return route.fulfill({ status: 201, json: { status: "confirmed" } });
+  });
+  await page.route("**/api/shop/checkout/create-checkout-session", (route) =>
+    route.fulfill({
+      json: {
+        status: "payment_required",
+        order_id: "synthetic",
+        checkout_url: "https://checkout.stripe.com/c/pay/voucher",
+      },
+    }),
+  );
+  await context.route("https://checkout.stripe.com/**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<h1>Payment step</h1>" }),
+  );
+  await page.route("https://restaurant.example/**", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<a href="${origin}/embed/booking?location=1&service=all" data-shopvento="inline">Buchen</a><script src="${origin}/embed/loader.js" defer></script>`,
+    }),
+  );
+  await page.goto("https://restaurant.example/");
+  const frame = page.frameLocator("iframe");
+  await frame
+    .getByRole("button", { name: "Tisch reservieren", exact: true })
+    .click();
+  const form = frame.locator("form.sv-reservation");
+  await form.locator('[name="date"]').fill("20.11.2026");
+  await form.locator('[name="time"]').fill("18:30");
+  await form.locator('[name="name"]').fill("Demo Guest");
+  await form.locator('[name="email"]').fill("demo@example.org");
+  await form.locator('button[type="submit"]').click();
+  await expect.poll(() => reserved).toBe(1);
+
+  await frame
+    .getByRole("button", { name: "Gutschein kaufen", exact: true })
+    .click();
+  await frame
+    .locator('a[href*="/shop/gutscheine/zeit-gutschein"]')
+    .first()
+    .click();
+  await frame
+    .getByRole("button", { name: /In den Warenkorb/ })
+    .first()
+    .click();
+  await frame.locator('a[href="/warenkorb"]').first().click();
+  await frame
+    .getByRole("button", { name: /Zur Kasse/ })
+    .first()
+    .click();
+  await frame.locator("#first_name").fill("Demo");
+  await frame.locator("#last_name").fill("Guest");
+  await frame.locator("#email").fill("demo@example.org");
+  await frame.locator("#terms").check();
+  const payment = context.waitForEvent("page");
+  await frame.getByRole("button", { name: /Zahlungspflichtig/ }).click();
+  await expect(await payment).toHaveURL(
+    "https://checkout.stripe.com/c/pay/voucher",
+  );
+  expect(errors).toEqual([]);
 });

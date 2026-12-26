@@ -1,6 +1,7 @@
 name: CI
 on:
   push:
+    branches: [main]
   pull_request:
 permissions:
   contents: read
@@ -30,8 +31,11 @@ jobs:
         run: bun run build
         env:
           STOREFRONT_MULTI_TENANT: "true"
-      - run: bunx playwright install --with-deps chromium
+      - run: bun run check:embed-payload
+      - run: bunx playwright install --with-deps chromium webkit
       - run: bun run test
+      # Most guests book on an iPhone, so the widget also runs in WebKit.
+      - run: bunx playwright test --config=playwright.embed.config.ts --project=webkit
       - run: bun run brandcheck
       - name: Upload browser failure details
         if: failure()
