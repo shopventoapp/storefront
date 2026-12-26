@@ -361,6 +361,9 @@ p + p {
 .legal p {
   margin-block: 18px;
 }
+.withdrawal-form {
+  margin-bottom: 40px;
+}
 .account-page {
   padding-block: 55px 20px;
 }

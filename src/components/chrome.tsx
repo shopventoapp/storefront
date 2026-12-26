@@ -207,6 +207,11 @@ export function SiteFooter() {
             >
               {platformMode ? "Widerruf" : "Cancellation rights"}
             </a>
+            <a href="/widerruf#vertrag-widerrufen">
+              {platformMode
+                ? "Vertrag widerrufen"
+                : "Withdraw from your contract"}
+            </a>
           </nav>
         </div>
         {!platformMode && (

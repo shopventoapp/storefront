@@ -21,6 +21,8 @@ export type Legal = {
   } | null;
   privacy_url?: string;
   privacy_text?: string;
+  withdrawal_text?: string;
+  withdrawal_form?: string;
 };
 
 export async function loadLegal(signal?: AbortSignal): Promise<Legal> {
@@ -171,17 +173,11 @@ export function LegalContent({
   );
 }
 
-/** Displays a backend-owned destination without inventing legal content. */
-export function PlatformLegalPage({
-  kind,
-  title,
-}: {
-  kind: "terms" | "withdrawal";
-  title: string;
-}) {
+/** Displays the backend-owned terms without inventing legal content. */
+export function PlatformTermsPage({ title }: { title: string }) {
   const { links: legal, ready } = useLegalResource();
   const branding = useBranding();
-  const href = publicHref(legal[`${kind}_url`] || branding[`${kind}_url`], "");
+  const href = publicHref(legal.terms_url || branding.terms_url, "");
   return (
     <article className="wrap legal page-content">
       <h1>{title}</h1>
