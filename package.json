@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "playwright test",
     "test:unit": "bun test tests/unit",
+    "check:embed-payload": "bun scripts/check-embed-payload.ts",
     "brandcheck": "bun scripts/check-brand.ts",
     "deploy": "bun run build && wrangler deploy",
     "cf:typegen": "wrangler types --env-interface CloudflareEnv --include-runtime false --strict-vars false",

@@ -1,7 +1,9 @@
 /* Shopvento booking loader v1. Functional messaging never requires analytics consent. */
 (() => {
   const script = document.currentScript;
-  if (!script || window.ShopventoBooking) return;
+  if (!script) return;
+  // Builders repeat the snippet per block; a late copy must still mount its link.
+  if (window.ShopventoBooking) return window.ShopventoBooking.mount();
   const origin = new URL(script.src).origin;
   const namespace = "shopvento.booking";
   const instances = new Map();
@@ -75,7 +77,7 @@
       if (!item.dialog) {
         const dialog = document.createElement("dialog");
         const heading = document.createElement("h2");
-        heading.textContent = "Deine Buchung";
+        heading.textContent = "Buchung";
         heading.id = `shopvento-${id}`;
         dialog.setAttribute("aria-labelledby", heading.id);
         dialog.style.cssText =

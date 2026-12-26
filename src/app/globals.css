@@ -346,7 +346,8 @@ p + p {
   border-radius: var(--radius);
   padding: 28px;
 }
-.booking-area .sv-booking button {
+.booking-area .sv-booking button,
+.embed-booking .sv-booking button {
   color: var(--sv-on-primary);
   background: var(--sv-primary);
 }
