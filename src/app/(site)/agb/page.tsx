@@ -1,9 +1,9 @@
-import { PlatformLegalPage } from "@/components/legal";
+import { PlatformTermsPage } from "@/components/legal";
 import { pageMetadata } from "@/lib/metadata";
 import { platformMode } from "@/lib/platform";
 export const metadata = pageMetadata("/agb");
 export default function Page() {
-  if (platformMode) return <PlatformLegalPage kind="terms" title="AGB" />;
+  if (platformMode) return <PlatformTermsPage title="AGB" />;
   return (
     <article className="wrap legal page-content">
       <div className="page-intro">

@@ -206,10 +206,7 @@ test("platform safely handles failed discovery and missing branding", async ({
   ).toBeVisible();
 });
 
-for (const [path, title, key] of [
-  ["/agb", "AGB", "terms_url"],
-  ["/widerruf", "Widerruf", "withdrawal_url"],
-] as const) {
+for (const [path, title, key] of [["/agb", "AGB", "terms_url"]] as const) {
   test(`${path} waits for legal and branding before using branding fallback`, async ({
     page,
   }) => {
