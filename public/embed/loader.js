@@ -84,7 +84,7 @@
           "box-sizing:border-box;width:min(960px,calc(100% - 24px));max-height:90dvh;padding:16px;border:0;border-radius:8px";
         const close = document.createElement("button");
         close.type = "button";
-        close.textContent = "Schließen";
+        close.textContent = "Schlie\u00dfen";
         close.style.cssText = "min-height:44px;float:right";
         close.addEventListener("click", () => dialog.close());
         dialog.append(close, heading, frame);

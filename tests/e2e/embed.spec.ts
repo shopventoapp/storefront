@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -125,24 +126,36 @@ for (const width of [390, 1280])
     });
   }
 
-test("disallowed parent is blocked by browser CSP", async ({ page }) => {
+test("an unapproved website, such as a Wix page, can link but not frame the booking", async ({
+  page,
+}) => {
   const errors: string[] = [];
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
   });
-  await page.route("https://disallowed.example/**", (route) =>
+  await mockShop(page);
+  const url = `${origin}/embed/booking?location=1&service=all&lang=de`;
+  await page.route("https://deinname.wixsite.com/**", (route) =>
     route.fulfill({
       contentType: "text/html",
-      body: `<iframe src="${origin}/embed/booking?location=1&service=tasting"></iframe>`,
+      body: `<iframe src="${url}"></iframe><a href="${url}">Reservieren</a>`,
     }),
   );
-  await page.goto("https://disallowed.example/");
+  await page.goto("https://deinname.wixsite.com/");
   await expect.poll(() => errors.join(" ")).toMatch(/frame-ancestors/);
   await expect(
     page
       .frameLocator("iframe")
-      .getByRole("heading", { name: "Veranstaltung buchen" }),
+      .getByRole("button", { name: "Tisch reservieren", exact: true }),
   ).toHaveCount(0);
+  const opened = page.waitForResponse((response) => response.url() === url);
+  await page.getByRole("link", { name: "Reservieren" }).click();
+  expect((await opened).headers()["content-security-policy"]).toBe(
+    "frame-ancestors https://storefront.example https://restaurant.example",
+  );
+  await expect(
+    page.getByRole("button", { name: "Tisch reservieren", exact: true }),
+  ).toBeVisible();
 });
 
 test("unknown location and service stay calm, other routes deny frames, internal policy is inaccessible", async ({
@@ -1031,6 +1044,31 @@ test("a repeated snippet mounts each link once", async ({ page }) => {
   );
   await page.goto("https://restaurant.example/");
   await expect(page.locator("iframe")).toHaveCount(2);
+});
+
+test("popup text survives a website without a charset", async ({ page }) => {
+  const loader = readFileSync("public/embed/loader.js", "utf8");
+  expect(loader).not.toMatch(/[^\t\n\r -~]/);
+  await mockShop(page);
+  await page.route("https://restaurant.example/**", (route) =>
+    route.fulfill({
+      headers: { "Content-Type": "text/html" },
+      body: `<a href="${origin}/embed/booking?location=1&service=all" data-shopvento="popup">Reservieren</a><script src="${origin}/embed/loader.js" defer></script>`,
+    }),
+  );
+  // Some servers name no charset for scripts either.
+  await page.route(`${origin}/embed/loader.js`, (route) =>
+    route.fulfill({
+      headers: { "Content-Type": "application/javascript" },
+      body: loader,
+    }),
+  );
+  await page.goto("https://restaurant.example/");
+  expect(await page.evaluate(() => document.characterSet)).not.toBe("UTF-8");
+  await page.getByRole("link", { name: "Reservieren" }).click();
+  await expect(
+    page.getByRole("button", { name: "Schließen", exact: true }),
+  ).toBeVisible();
 });
 
 test("saved shop colours reach the widget without a new snippet", async ({
