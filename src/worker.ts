@@ -67,6 +67,7 @@ const privateRoutes = [
   "/kasse",
   "/bestellung",
   "/buchung",
+  "/reservierung/stornieren",
   "/embed",
   "/versand",
 ];

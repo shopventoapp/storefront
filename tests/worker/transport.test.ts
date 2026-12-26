@@ -182,6 +182,7 @@ test("robots and sitemap use the active host and omit private routes", async () 
   const robots = await (await fetch(`${origin}/robots.txt`)).text();
   expect(robots).toContain(`Sitemap: ${origin}/sitemap.xml`);
   expect(robots).toContain("Disallow: /konto");
+  expect(robots).toContain("Disallow: /reservierung/stornieren");
   const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
   expect(sitemap).toContain(`<loc>${origin}/events</loc>`);
   expect(sitemap).not.toContain("/konto");
